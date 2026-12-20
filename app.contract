@@ -1,12 +1,12 @@
-// Field Dispatch V1: a job list with a URL status filter and a job
-// detail screen that submits a report. The root component owns the
-// declared HTTP sources; the route screens receive data and actions
-// through inject, following apps/notes.
+// Field Dispatch V2: a job list with a URL status filter and a job
+// detail screen that submits a report. One component owns the declared
+// HTTP sources and renders only the top route, so failure views sit
+// directly under their failed() guards and list work stays bounded.
 
 routes nav:
-  list "/" JobList:
-    job "/jobs/:id" JobDetail
-  notfound NotFound
+  list "/":
+    job "/jobs/:id"
+  notfound
 
 type Job = {
   id: string,
@@ -72,35 +72,14 @@ component App:
   resource jobs = allJobs() as shape Job[] else empty()
   resource job = oneJob(openId) when isOpen as shape Job else empty()
   mutation report as shape ReportReply refreshes job
-  derive shown = jobs.filter(j => status == "" || j.status == status)
+  // At most the first 100 jobs are shown; the slice bounds the filter
+  // and the render loop below to a number known at compile time.
+  derive shown = jobs.slice(0, 100).filter(j => status == "" || j.status == status)
   derive loadedJob = isOpen && !pending(job) && !failed(job) && job.id == openId
   derive noteText = noteFor == openId ? note : ""
   derive submitting = submitFor == openId && pending(report)
   derive canSubmit = loadedJob && !pending(report)
   derive submitted = submitFor == openId && (match report { case some(r) => r.id == openId, case none => false })
-  derive submitFailed = submitFor == openId && failed(report)
-  provide:
-    jobs = shown
-    jobsFailed = failed(jobs)
-    jobsPending = pending(jobs)
-    retryJobs = retryJobs
-    status = status
-    setFilter = setFilter
-    open = open
-    job = job
-    jobFailed = failed(job)
-    jobPending = pending(job)
-    loadedJob = loadedJob
-    retryJob = retryJob
-    goBack = goBack
-    home = home
-    note = noteText
-    editNote = editNote
-    submit = submit
-    canSubmit = canSubmit
-    submitting = submitting
-    submitted = submitted
-    submitFailed = submitFailed
   action retryJobs:
     refresh jobs
   action retryJob:
@@ -121,98 +100,63 @@ component App:
       submitFor = openId
       send report = submitReport(openId, noteText)
   view:
-    main navigationKey=`${entry.id}` width="100%" height="100%":
-      outlet
-
-component JobList:
-  inject:
-    jobs: Job[]
-    jobsFailed: bool
-    jobsPending: bool
-    retryJobs: action
-    status: string
-    setFilter: action
-    open: action
-  view:
-    column position="absolute" inset=0 gap=14 padding=20 box-sizing="border-box" background-color="light-dark(#F4F5ED, #17211C)" color="light-dark(#17392D, #E6EFE9)" overflow-y="auto":
-      text "Field Dispatch" font-size=28 font-weight=800 testId="app-title"
-      text "Jobs assigned to your crew" font-size=15 color="light-dark(#4F655E, #A9BDB3)"
-      row gap=8:
-        button press=setFilter("") testId="filter-all" aria-pressed=(status == "") style=[QuietButton] background-color=(status == "" ? "light-dark(#17392D, #D0F567)" : "light-dark(#FFFFFF, #26332D)") color=(status == "" ? "light-dark(#FFFFFF, #17392D)" : "light-dark(#17392D, #E6EFE9)"):
-          text "All"
-        button press=setFilter("open") testId="filter-open" aria-pressed=(status == "open") style=[QuietButton] background-color=(status == "open" ? "light-dark(#17392D, #D0F567)" : "light-dark(#FFFFFF, #26332D)") color=(status == "open" ? "light-dark(#FFFFFF, #17392D)" : "light-dark(#17392D, #E6EFE9)"):
-          text "Open"
-        button press=setFilter("done") testId="filter-done" aria-pressed=(status == "done") style=[QuietButton] background-color=(status == "done" ? "light-dark(#17392D, #D0F567)" : "light-dark(#FFFFFF, #26332D)") color=(status == "done" ? "light-dark(#FFFFFF, #17392D)" : "light-dark(#17392D, #E6EFE9)"):
-          text "Done"
-        button press=retryJobs testId="refresh-jobs" style=[QuietButton]:
-          text "Refresh"
-      if jobsPending:
-        text "Loading jobs…" role="status" testId="jobs-loading"
-      if jobsFailed:
-        column gap=10:
-          text "Couldn’t load the jobs list." role="alert" testId="jobs-error"
-          button press=retryJobs testId="retry-jobs" style=[PrimaryButton]:
-            text "Retry"
-      if !jobsPending && !jobsFailed && jobs.length == 0:
-        text "No jobs match this filter." testId="jobs-empty"
-      for j in jobs key=j.id:
-        button press=open(j.id) appearance="none" testId=`job-${j.id}`:
-          column style=[Card] gap=6 width="100%" box-sizing="border-box":
-            text j.title font-size=17 font-weight=700 testId=`job-title-${j.id}`
-            text j.site font-size=14 color="light-dark(#4F655E, #A9BDB3)" testId=`job-site-${j.id}`
-            text j.status font-size=14 font-weight=600 testId=`job-status-${j.id}`
-
-component JobDetail:
-  inject:
-    job: Job
-    jobFailed: bool
-    jobPending: bool
-    loadedJob: bool
-    retryJob: action
-    goBack: action
-    note: string
-    editNote: action
-    submit: action
-    canSubmit: bool
-    submitting: bool
-    submitted: bool
-    submitFailed: bool
-  view:
-    column position="absolute" inset=0 gap=14 padding=20 box-sizing="border-box" background-color="light-dark(#F4F5ED, #17211C)" color="light-dark(#17392D, #E6EFE9)" overflow-y="auto":
-      button press=goBack appearance="none" testId="back":
-        text "Back" font-size=16 font-weight=600
-      text "Job details" font-size=24 font-weight=800 testId="detail-title"
-      if jobPending:
-        text "Loading job…" role="status" testId="job-loading"
-      if jobFailed:
-        column gap=10:
-          text "Couldn’t load this job." role="alert" testId="job-error"
-          button press=retryJob testId="retry-job" style=[PrimaryButton]:
-            text "Retry"
-      if loadedJob:
-        column style=[Card] gap=6:
-          text job.title font-size=19 font-weight=700 testId="job-title"
-          text job.site font-size=15 color="light-dark(#4F655E, #A9BDB3)" testId="job-site"
-          text job.status font-size=15 font-weight=600 testId="job-status"
-      text "Report note" font-size=15 font-weight=600
-      input value=note input=editNote placeholder="Short note for the report" aria-label="Report note" testId="note" height=48 border-radius=12 padding-left=14 background-color="light-dark(#FFFFFF, #26332D)" color="light-dark(#17392D, #E6EFE9)" font-size=16
-      button press=submit disabled=(!canSubmit) testId="submit-report" style=[PrimaryButton]:
-        text (submitting ? "Submitting…" : "Submit Report")
-      if submitting:
-        text "Submitting the report…" role="status" testId="submit-pending"
-      if submitted:
-        text "Report submitted." role="status" testId="submit-success"
-      if submitFailed:
-        text "Couldn’t submit the report. Try again." role="alert" testId="submit-error"
-
-component NotFound:
-  props:
-    url: string
-  inject:
-    home: action
-  view:
-    column position="absolute" inset=0 gap=10 padding=20 background-color="light-dark(#F4F5ED, #17211C)" color="light-dark(#17392D, #E6EFE9)" testId="not-found":
-      text "Page not found" font-size=22 font-weight=800 testId="not-found-title"
-      text `There is no page at ${url}.` testId="not-found-message"
-      button press=home testId="not-found-home" style=[PrimaryButton]:
-        text "Home"
+    main navigationKey=`${entry.id}` navigationBack="back" width="100%" height="100%":
+      if failed(jobs):
+        text "Couldn’t load the jobs list." role="alert" testId="jobs-error"
+        button press=retryJobs testId="retry-jobs" style=[PrimaryButton]:
+          text "Retry"
+      if entry.name == "list":
+        column position="absolute" inset=0 gap=14 padding=20 box-sizing="border-box" background-color="light-dark(#F4F5ED, #17211C)" color="light-dark(#17392D, #E6EFE9)" overflow-y="auto":
+          text "Field Dispatch" font-size=28 font-weight=800 testId="app-title"
+          text "Jobs assigned to your crew" font-size=15 color="light-dark(#4F655E, #A9BDB3)"
+          row gap=8:
+            button press=setFilter("") testId="filter-all" aria-pressed=(status == "") style=[QuietButton] background-color=(status == "" ? "light-dark(#17392D, #D0F567)" : "light-dark(#FFFFFF, #26332D)") color=(status == "" ? "light-dark(#FFFFFF, #17392D)" : "light-dark(#17392D, #E6EFE9)"):
+              text "All"
+            button press=setFilter("open") testId="filter-open" aria-pressed=(status == "open") style=[QuietButton] background-color=(status == "open" ? "light-dark(#17392D, #D0F567)" : "light-dark(#FFFFFF, #26332D)") color=(status == "open" ? "light-dark(#FFFFFF, #17392D)" : "light-dark(#17392D, #E6EFE9)"):
+              text "Open"
+            button press=setFilter("done") testId="filter-done" aria-pressed=(status == "done") style=[QuietButton] background-color=(status == "done" ? "light-dark(#17392D, #D0F567)" : "light-dark(#FFFFFF, #26332D)") color=(status == "done" ? "light-dark(#FFFFFF, #17392D)" : "light-dark(#17392D, #E6EFE9)"):
+              text "Done"
+            button press=retryJobs testId="refresh-jobs" style=[QuietButton]:
+              text "Refresh"
+          if pending(jobs):
+            text "Loading jobs…" role="status" testId="jobs-loading"
+          if !pending(jobs) && !failed(jobs) && shown.length == 0:
+            text "No jobs match this filter." testId="jobs-empty"
+          for j in shown key=j.id:
+            button press=open(j.id) appearance="none" testId=`job-${j.id}`:
+              column style=[Card] gap=6 width="100%" box-sizing="border-box":
+                text j.title font-size=17 font-weight=700 testId=`job-title-${j.id}`
+                text j.site font-size=14 color="light-dark(#4F655E, #A9BDB3)" testId=`job-site-${j.id}`
+                text j.status font-size=14 font-weight=600 testId=`job-status-${j.id}`
+      elif entry.name == "job":
+        column position="absolute" inset=0 gap=14 padding=20 box-sizing="border-box" background-color="light-dark(#F4F5ED, #17211C)" color="light-dark(#17392D, #E6EFE9)" overflow-y="auto":
+          button press=goBack appearance="none" id="back" testId="back":
+            text "Back" font-size=16 font-weight=600
+          text "Job details" font-size=24 font-weight=800 testId="detail-title"
+          if pending(job):
+            text "Loading job…" role="status" testId="job-loading"
+          if failed(job):
+            text "Couldn’t load this job." role="alert" testId="job-error"
+            button press=retryJob testId="retry-job" style=[PrimaryButton]:
+              text "Retry"
+          if loadedJob:
+            column style=[Card] gap=6:
+              text job.title font-size=19 font-weight=700 testId="job-title"
+              text job.site font-size=15 color="light-dark(#4F655E, #A9BDB3)" testId="job-site"
+              text job.status font-size=15 font-weight=600 testId="job-status"
+          text "Report note" font-size=15 font-weight=600
+          input value=noteText input=editNote placeholder="Short note for the report" aria-label="Report note" testId="note" height=48 border-radius=12 padding-left=14 background-color="light-dark(#FFFFFF, #26332D)" color="light-dark(#17392D, #E6EFE9)" font-size=16
+          button press=submit disabled=(!canSubmit) testId="submit-report" style=[PrimaryButton]:
+            text (submitting ? "Submitting…" : "Submit Report")
+          if submitting:
+            text "Submitting the report…" role="status" testId="submit-pending"
+          if submitted:
+            text "Report submitted." role="status" testId="submit-success"
+          if failed(report):
+            text "Couldn’t submit the report. Try again." role="alert" testId="submit-error"
+      elif entry.name == "notfound":
+        column position="absolute" inset=0 gap=10 padding=20 background-color="light-dark(#F4F5ED, #17211C)" color="light-dark(#17392D, #E6EFE9)" testId="not-found":
+          text "Page not found" font-size=22 font-weight=800 testId="not-found-title"
+          text `There is no page at ${entry.url}.` testId="not-found-message"
+          button press=home testId="not-found-home" style=[PrimaryButton]:
+            text "Home"
