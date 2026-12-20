@@ -1,6 +1,6 @@
 {
-  "name": "Exact Verify Lab",
-  "short_name": "Exact Verify Lab",
+  "name": "Field Dispatch",
+  "short_name": "Field Dispatch",
   "id": "com.example.exactverifylab",
   "start_url": "/",
   "display": "standalone",
@@ -8,7 +8,7 @@
   "background_color": "#ffffff",
   "app": {
     "id": "com.example.exactverifylab",
-    "name": "Exact Verify Lab"
+    "name": "Field Dispatch"
   },
   "host": {
     "ios": {
